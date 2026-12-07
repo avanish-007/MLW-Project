@@ -71,13 +71,15 @@ def resolve_data_dir(data_dir: Optional[str | Path] = None) -> Path:
 
     project_root = Path(__file__).resolve().parent.parent
     candidates = [
-        project_root / "datasets",
-        project_root,
-        project_root / "src",
-        DEFAULT_EXTERNAL_DATA_DIR,
-        DEFAULT_EXTERNAL_DATA_DIR / "datasets",
-        DEFAULT_EXTERNAL_DATA_DIR / "src",
-    ]
+    project_root / "dataset",
+    project_root / "datasets",
+    project_root,
+    project_root / "src",
+    DEFAULT_EXTERNAL_DATA_DIR / "dataset",
+    DEFAULT_EXTERNAL_DATA_DIR / "datasets",
+    DEFAULT_EXTERNAL_DATA_DIR,
+    DEFAULT_EXTERNAL_DATA_DIR / "src",
+]
     for candidate in candidates:
         if candidate.exists() and any(candidate.glob("*.csv")):
             return candidate
