@@ -21,6 +21,7 @@ from src.feature_engineering import _map_india_season, add_pollutant_interaction
 from src.preprocessing import assign_aqi_bucket
 
 DEFAULT_MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
+MAX_FORECAST_YEARS = 3
 
 
 def load_model_bundle(models_dir: Optional[str | Path] = None) -> dict[str, Any]:
@@ -189,6 +190,54 @@ def forecast_entity_aqi(
         history = pd.concat([history, pd.DataFrame([next_row])], ignore_index=True)
 
     return pd.DataFrame(forecasts)
+
+
+def forecast_entity_aqi_for_date(
+    df: pd.DataFrame,
+    entity: str,
+    target_date: str | pd.Timestamp,
+    model_bundle: Optional[dict[str, Any]] = None,
+    models_dir: Optional[str | Path] = None,
+) -> pd.DataFrame:
+    """Forecast daily AQI on a requested date, at most three years after history."""
+    bundle = model_bundle if model_bundle is not None else load_model_bundle(models_dir)
+    if bundle.get("granularity") != "daily":
+        raise ValueError("Date-based forecasts require a daily AQI model.")
+
+    entity_col = bundle["entity_col"]
+    if entity_col not in df.columns:
+        raise ValueError(f"Input data must contain the model entity column '{entity_col}'.")
+    entity_df = df[df[entity_col].astype(str) == str(entity)]
+    if entity_df.empty:
+        raise ValueError(f"No rows found for {entity_col}='{entity}'.")
+
+    latest_date = pd.to_datetime(entity_df["Timestamp"], errors="coerce").max()
+    if pd.isna(latest_date):
+        raise ValueError(f"No valid observation dates found for {entity_col}='{entity}'.")
+
+    requested_date = pd.Timestamp(target_date).normalize()
+    latest_day = pd.Timestamp(latest_date).normalize()
+    max_date = latest_day + pd.DateOffset(years=MAX_FORECAST_YEARS)
+    if requested_date <= latest_day:
+        raise ValueError("Choose a date after the latest available observation.")
+    if requested_date > max_date:
+        raise ValueError(
+            f"Forecast dates are limited to {MAX_FORECAST_YEARS} years after the latest observation ({max_date:%d %b %Y})."
+        )
+
+    steps = (requested_date - latest_day).days
+    forecasts = forecast_entity_aqi(
+        df=df,
+        entity=entity,
+        steps=steps,
+        model_bundle=bundle,
+    )
+    matching = forecasts[
+        pd.to_datetime(forecasts["Timestamp"]).dt.normalize() == requested_date
+    ]
+    if matching.empty:
+        raise RuntimeError("The model did not produce a forecast for the requested date.")
+    return matching.tail(1).reset_index(drop=True)
 
 
 def forecast_all_entities(
